@@ -1,0 +1,483 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum AdminRole {
+  OWNER
+  STAFF
+}
+
+enum OrderStatus {
+  NEW
+  UNDER_REVIEW
+  QUOTATION_SENT
+  CONFIRMED
+  PROCESSING
+  READY_FOR_PICKUP
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  NOT_INITIATED
+  PENDING
+  PAID
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum PrintSide {
+  SINGLE_SIDED
+  DOUBLE_SIDED
+}
+
+enum PrintType {
+  BLACK_AND_WHITE
+  COLOUR
+  MIXED
+}
+
+enum PageSelectionType {
+  ALL
+  CUSTOM
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  SUPERSEDED
+  EXPIRED
+  ACCEPTED
+}
+
+enum DocumentStatus {
+  DRAFT_UPLOADED
+  ATTACHED
+  DELETED
+  RETAINED
+}
+
+enum NotificationChannel {
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum StatusActorType {
+  SYSTEM
+  ADMIN
+  WEBHOOK
+}
+
+enum RetentionAction {
+  DELETED
+  SKIPPED_RETAINED
+  SKIPPED_ACTIVE_DISPUTE
+  FAILED
+}
+
+model Shop {
+  id                        String   @id @default(uuid()) @db.Uuid
+  slug                      String   @unique @db.VarChar(80)
+  name                      String   @db.VarChar(150)
+  email                     String   @db.VarChar(150)
+  phone                     String   @db.VarChar(30)
+  address                   String   @db.Text
+  businessHours             String   @db.Text
+  pickupInstructions        String   @db.Text
+  supportsMixedPrint        Boolean  @default(false)
+  maxFileSizeMb             Int      @default(50)
+  maxFilesPerOrder          Int      @default(10)
+  completedRetentionHours   Int      @default(48)
+  cancelledRetentionHours   Int      @default(48)
+  defaultQuoteValidityHours Int      @default(72)
+  createdAt                 DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime @updatedAt @db.Timestamptz(6)
+
+  adminUsers            AdminUser[]
+  customers             Customer[]
+  orders                Order[]
+  orderDocuments        OrderDocument[]
+  pricingRules          PricingRule[]
+  bindingOptions        BindingOption[]
+  bulkDiscountSlabs     BulkDiscountSlab[]
+  quotations            Quotation[]
+  payments              Payment[]
+  notificationLogs      NotificationLog[]
+  documentRetentionLogs DocumentRetentionLog[]
+  auditLogs             AuditLog[]
+
+  @@map("shops")
+}
+
+model AdminUser {
+  id           String    @id @default(uuid()) @db.Uuid
+  shopId       String    @db.Uuid
+  name         String    @db.VarChar(120)
+  email        String    @db.VarChar(150)
+  passwordHash String    @db.VarChar(255)
+  role         AdminRole @default(OWNER)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  shop              Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  sessions          AdminSession[]
+  quotationsCreated Quotation[]
+  statusChanges     OrderStatusHistory[]
+  auditLogs         AuditLog[]
+
+  @@unique([shopId, email])
+  @@index([email])
+  @@map("admin_users")
+}
+
+model AdminSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  adminUserId String    @db.Uuid
+  tokenHash   String    @unique @db.VarChar(128)
+  expiresAt   DateTime  @db.Timestamptz(6)
+  ipAddress   String?   @db.VarChar(64)
+  userAgent   String?   @db.VarChar(500)
+  revokedAt   DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
+}
+
+model Customer {
+  id        String   @id @default(uuid()) @db.Uuid
+  shopId    String   @db.Uuid
+  fullName  String   @db.VarChar(150)
+  email     String   @db.VarChar(150)
+  phone     String   @db.VarChar(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  shop   Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([shopId, email])
+  @@index([shopId, phone])
+  @@map("customers")
+}
+
+model Order {
+  id                   String        @id @default(uuid()) @db.Uuid
+  shopId               String        @db.Uuid
+  customerId           String        @db.Uuid
+  orderNumber          String        @unique @db.VarChar(30)
+  trackingTokenHash    String        @unique @db.VarChar(128)
+  orderStatus          OrderStatus   @default(NEW)
+  paymentStatus        PaymentStatus @default(NOT_INITIATED)
+  activeQuotationId    String?       @unique @db.Uuid
+  totalEstimatedPages  Int           @default(0)
+  customerNotes        String?       @db.Text
+  adminNotes           String?       @db.Text
+  cancellationReason   String?       @db.Text
+  unpaidPrintOverride  Boolean       @default(false)
+  unpaidOverrideReason String?       @db.Text
+  sourceChannel        String?       @db.VarChar(50)
+  completedAt          DateTime?     @db.Timestamptz(6)
+  cancelledAt          DateTime?     @db.Timestamptz(6)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(6)
+
+  shop                  Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer              Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  activeQuotation       Quotation?             @relation("ActiveOrderQuotation", fields: [activeQuotationId], references: [id], onDelete: SetNull)
+  documents             OrderDocument[]
+  quotations            Quotation[]            @relation("OrderQuotations")
+  payments              Payment[]
+  statusHistory         OrderStatusHistory[]
+  notificationLogs      NotificationLog[]
+  documentRetentionLogs DocumentRetentionLog[]
+
+  @@index([shopId, orderStatus, createdAt(sort: Desc)])
+  @@index([shopId, paymentStatus])
+  @@index([shopId, createdAt(sort: Desc)])
+  @@map("orders")
+}
+
+model OrderDocument {
+  id                 String            @id @default(uuid()) @db.Uuid
+  shopId             String            @db.Uuid
+  orderId            String?           @db.Uuid
+  draftSessionId     String?           @db.VarChar(100)
+  originalFileName   String            @db.VarChar(255)
+  storageBucket      String            @db.VarChar(100)
+  storagePath        String            @unique @db.VarChar(500)
+  mimeType           String            @db.VarChar(100)
+  fileSizeBytes      BigInt
+  actualPageCount    Int
+  pageSelectionType  PageSelectionType @default(ALL)
+  pageRanges         String?           @db.VarChar(255)
+  selectedPageCount  Int               @default(0)
+  printSide          PrintSide         @default(SINGLE_SIDED)
+  printType          PrintType         @default(BLACK_AND_WHITE)
+  colourPageRanges   String?           @db.VarChar(255)
+  paperSizeCode      String            @default("A4") @db.VarChar(30)
+  bindingCode        String            @default("NONE") @db.VarChar(30)
+  copies             Int               @default(1)
+  documentNotes      String?           @db.Text
+  status             DocumentStatus    @default(DRAFT_UPLOADED)
+  retainIndefinitely Boolean           @default(false)
+  deletedAt          DateTime?         @db.Timestamptz(6)
+  createdAt          DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(6)
+
+  shop               Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order              Order?                 @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  quotationLineItems QuotationLineItem[]
+  retentionLogs      DocumentRetentionLog[]
+
+  @@index([shopId, draftSessionId])
+  @@index([orderId])
+  @@index([status, createdAt])
+  @@map("order_documents")
+}
+
+model PricingRule {
+  id                String    @id @default(uuid()) @db.Uuid
+  shopId            String    @db.Uuid
+  paperSizeCode     String    @db.VarChar(30)
+  paperSizeLabel    String    @db.VarChar(80)
+  printType         PrintType
+  printSide         PrintSide
+  pricePerPagePaise Int
+  minPages          Int       @default(1)
+  maxPages          Int?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, paperSizeCode, printType, printSide, isActive])
+  @@map("pricing_rules")
+}
+
+model BindingOption {
+  id              String   @id @default(uuid()) @db.Uuid
+  shopId          String   @db.Uuid
+  code            String   @db.VarChar(30)
+  label           String   @db.VarChar(100)
+  pricePerCopyPaise Int
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, code])
+  @@map("binding_options")
+}
+
+model BulkDiscountSlab {
+  id                    String   @id @default(uuid()) @db.Uuid
+  shopId                String   @db.Uuid
+  name                  String   @db.VarChar(100)
+  minTotalPages         Int
+  maxTotalPages         Int?
+  discountPercent       Decimal  @db.Decimal(5, 2)
+  requiresAdminApproval Boolean  @default(true)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(6)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, isActive, minTotalPages])
+  @@map("bulk_discount_slabs")
+}
+
+model Quotation {
+  id                    String          @id @default(uuid()) @db.Uuid
+  shopId                String          @db.Uuid
+  orderId               String          @db.Uuid
+  version               Int
+  status                QuotationStatus @default(DRAFT)
+  suggestedSubtotalPaise Int
+  subtotalPaise         Int
+  discountPaise         Int             @default(0)
+  bindingTotalPaise     Int             @default(0)
+  extraChargesPaise     Int             @default(0)
+  totalAmountPaise      Int
+  pricingSnapshot       Json
+  adminAdjustmentNote   String?         @db.Text
+  validUntil            DateTime        @db.Timestamptz(6)
+  createdByAdminId      String          @db.Uuid
+  sentAt                DateTime?       @db.Timestamptz(6)
+  supersededAt          DateTime?       @db.Timestamptz(6)
+  createdAt             DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime        @updatedAt @db.Timestamptz(6)
+
+  shop           Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order          Order               @relation("OrderQuotations", fields: [orderId], references: [id], onDelete: Cascade)
+  activeForOrder Order?              @relation("ActiveOrderQuotation")
+  createdByAdmin AdminUser           @relation(fields: [createdByAdminId], references: [id], onDelete: Restrict)
+  lineItems      QuotationLineItem[]
+  payments       Payment[]
+
+  @@unique([orderId, version])
+  @@index([shopId, status])
+  @@map("quotations")
+}
+
+model QuotationLineItem {
+  id              String  @id @default(uuid()) @db.Uuid
+  quotationId     String  @db.Uuid
+  orderDocumentId String? @db.Uuid
+  description     String  @db.VarChar(255)
+  pageCount       Int
+  copies          Int
+  unitPricePaise  Int
+  bindingFeePaise Int     @default(0)
+  lineTotalPaise  Int
+
+  quotation     Quotation      @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  orderDocument OrderDocument? @relation(fields: [orderDocumentId], references: [id], onDelete: SetNull)
+
+  @@index([quotationId])
+  @@map("quotation_line_items")
+}
+
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  shopId           String        @db.Uuid
+  orderId          String        @db.Uuid
+  quotationId      String        @db.Uuid
+  provider         String        @default("RAZORPAY") @db.VarChar(30)
+  gatewayOrderId   String        @unique @db.VarChar(100)
+  gatewayPaymentId String?       @unique @db.VarChar(100)
+  amountPaise      Int
+  currency         String        @default("INR") @db.VarChar(10)
+  status           PaymentStatus @default(PENDING)
+  failureReason    String?       @db.Text
+  verifiedAt       DateTime?     @db.Timestamptz(6)
+  refundId         String?       @db.VarChar(100)
+  refundedAt       DateTime?     @db.Timestamptz(6)
+  createdAt        DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(6)
+
+  shop      Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  quotation Quotation      @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  events    PaymentEvent[]
+
+  @@index([orderId])
+  @@index([shopId, status])
+  @@map("payments")
+}
+
+model PaymentEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  paymentId         String?  @db.Uuid
+  gatewayOrderId    String?  @db.VarChar(100)
+  gatewayEventId    String?  @unique @db.VarChar(120)
+  eventType         String   @db.VarChar(80)
+  signatureVerified Boolean
+  payloadSanitized  Json
+  processedAt       DateTime @default(now()) @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+  @@index([gatewayOrderId])
+  @@map("payment_events")
+}
+
+model OrderStatusHistory {
+  id               String          @id @default(uuid()) @db.Uuid
+  orderId          String          @db.Uuid
+  fromStatus       OrderStatus?
+  toStatus         OrderStatus
+  changedByType    StatusActorType
+  changedByAdminId String?         @db.Uuid
+  reason           String?         @db.Text
+  createdAt        DateTime        @default(now()) @db.Timestamptz(6)
+
+  order          Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedByAdmin AdminUser? @relation(fields: [changedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model NotificationLog {
+  id                String              @id @default(uuid()) @db.Uuid
+  shopId            String              @db.Uuid
+  orderId           String              @db.Uuid
+  channel           NotificationChannel @default(EMAIL)
+  templateKey       String              @db.VarChar(80)
+  recipientEmail    String              @db.VarChar(150)
+  subject           String              @db.VarChar(255)
+  status            NotificationStatus  @default(PENDING)
+  providerMessageId String?             @db.VarChar(120)
+  errorMessage      String?             @db.Text
+  retryCount        Int                 @default(0)
+  sentAt            DateTime?           @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(6)
+
+  shop  Shop  @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([shopId, status])
+  @@map("notification_logs")
+}
+
+model DocumentRetentionLog {
+  id              String          @id @default(uuid()) @db.Uuid
+  shopId          String          @db.Uuid
+  orderId         String?         @db.Uuid
+  orderDocumentId String          @db.Uuid
+  storagePath     String          @db.VarChar(500)
+  action          RetentionAction
+  reason          String          @db.Text
+  executedAt      DateTime        @default(now()) @db.Timestamptz(6)
+
+  shop          Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order         Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderDocument OrderDocument @relation(fields: [orderDocumentId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, executedAt])
+  @@map("document_retention_logs")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  shopId       String   @db.Uuid
+  actorAdminId String?  @db.Uuid
+  action       String   @db.VarChar(80)
+  entityType   String   @db.VarChar(80)
+  entityId     String   @db.VarChar(120)
+  metadata     Json
+  ipAddress    String?  @db.VarChar(64)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  shop       Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  actorAdmin AdminUser? @relation(fields: [actorAdminId], references: [id], onDelete: SetNull)
+
+  @@index([shopId, createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
