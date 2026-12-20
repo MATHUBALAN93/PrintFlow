@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # PrintFlow — Online Printing Order Management System
 
 PrintFlow is a production-oriented web platform enabling stationery and printing shop customers to upload PDF documents, configure printing preferences, receive admin-verified quotations, pay online via Razorpay, and track orders using secure tokenized links—backed by a centralized Admin Dashboard.
@@ -30,3 +31,7 @@ PrintFlow is a production-oriented web platform enabling stationery and printing
 
 Currently in **Phase 0 (Architecture & Planning)** awaiting approval before Phase 1 initialization.
 
+=======
+# PrintFlow
+A System for xerox shops
+>>>>>>> 7461424fdc2123817fba4e47d9702729d6666f40
