@@ -5,6 +5,7 @@ import { authRouter } from './auth.routes';
 import { pricingRouter } from './pricing.routes';
 import { uploadRouter } from './upload.routes';
 import { orderRouter } from './order.routes';
+import { adminOrderRouter } from './adminOrder.routes';
 
 export const apiV1Router = Router();
 
@@ -14,3 +15,4 @@ apiV1Router.use(authRouter);
 apiV1Router.use(pricingRouter);
 apiV1Router.use(uploadRouter);
 apiV1Router.use(orderRouter);
+apiV1Router.use(adminOrderRouter);
