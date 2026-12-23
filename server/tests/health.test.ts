@@ -1,15 +1,24 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import { z } from 'zod';
 import { createApp } from '../src/app';
 import { validate } from '../src/middleware/validate';
 import { errorHandler } from '../src/middleware/errorHandler';
+import * as shopRepository from '../src/repositories/shop.repository';
+
+vi.mock('../src/repositories/shop.repository');
 
 describe('Phase 1 Core Infrastructure', () => {
   const app = createApp();
 
-  it('GET /api/v1/health responds with structured status envelope', async () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('GET /api/v1/health responds with structured 200 status envelope when DB is reachable', async () => {
+    vi.mocked(shopRepository.checkDatabaseHealth).mockResolvedValueOnce(undefined);
+
     const res = await request(app).get('/api/v1/health');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);

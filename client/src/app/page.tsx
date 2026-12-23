@@ -1,3 +1,6 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   FileText,
@@ -8,10 +11,24 @@ import {
   ArrowRight,
   Search,
   ShieldCheck,
+  MapPin,
+  Phone,
+  Mail,
 } from 'lucide-react';
+import { apiRequest } from '@/lib/api-client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { ShopPublicConfig } from '@/types/printflow';
 
 export default function HomePage() {
+  const [shop, setShop] = useState<ShopPublicConfig | null>(null);
+  const photographyUrl = process.env.NEXT_PUBLIC_PHOTOGRAPHY_SITE_URL;
+
+  useEffect(() => {
+    apiRequest<ShopPublicConfig>('/shop/config')
+      .then((cfg) => setShop(cfg))
+      .catch(() => undefined);
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col bg-background">
       {/* Header */}
@@ -21,7 +38,7 @@ export default function HomePage() {
             <span className="h-9 w-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center">
               <Printer className="h-5 w-5" />
             </span>
-            <span className="text-lg tracking-tight">PrintFlow</span>
+            <span className="text-lg tracking-tight">{shop?.name ?? 'PrintFlow'}</span>
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-sm text-muted-foreground">
@@ -34,6 +51,16 @@ export default function HomePage() {
             <a href="#contact" className="hover:text-foreground transition-colors">
               Contact
             </a>
+            {photographyUrl && (
+              <a
+                href={photographyUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-foreground transition-colors"
+              >
+                Photography Studio
+              </a>
+            )}
           </nav>
 
           <div className="flex items-center gap-3">
@@ -93,7 +120,7 @@ export default function HomePage() {
         <section id="services" className="border-t bg-card py-16">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <h2 className="text-2xl font-semibold tracking-tight">
-              Built for Fast, Accurate Bulk & Everyday Printing
+              Built for Fast, Accurate Bulk &amp; Everyday Printing
             </h2>
             <p className="mt-2 text-muted-foreground">
               No waiting at the counter while large files are checked and printed.
@@ -168,16 +195,33 @@ export default function HomePage() {
 
         {/* Contact */}
         <section id="contact" className="border-t bg-card py-12">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h3 className="text-lg font-semibold">Shop Pickup & Support</h3>
-              <p className="text-sm text-muted-foreground mt-1">
-                Shop address, business hours, and contact details load dynamically from shop configuration.
-              </p>
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+            <div className="space-y-2">
+              <h3 className="text-lg font-semibold">
+                {shop?.name ?? 'Shop Pickup & Support'}
+              </h3>
+              <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-4 w-4 text-primary" />
+                  {shop?.address ?? 'Shop pickup counter'}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-primary" />
+                  {shop?.businessHours ?? 'Business hours configured in Admin'}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="h-4 w-4 text-primary" />
+                  {shop?.phone ?? 'Contact via Admin config'}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Mail className="h-4 w-4 text-primary" />
+                  {shop?.email ?? 'Support email'}
+                </span>
+              </div>
             </div>
             <Link
               href="/admin"
-              className="text-sm font-medium text-muted-foreground hover:text-foreground"
+              className="text-sm font-medium text-muted-foreground hover:text-foreground shrink-0"
             >
               Shop Owner Portal →
             </Link>
