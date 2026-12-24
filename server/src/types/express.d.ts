@@ -13,6 +13,7 @@ declare global {
   namespace Express {
     interface Request {
       admin?: AuthenticatedAdmin;
+      rawBody?: Buffer;
     }
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -22,6 +22,37 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { TrackedOrderResponse } from '@/types/printflow';
 
+interface RazorpayHandlerResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, handler: (resp: { error?: { description?: string } }) => void) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window !== 'undefined' && window.Razorpay) {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function OrderTrackingDetailPage() {
   const params = useParams<{ token: string }>();
   const token = params?.token ?? '';
@@ -29,32 +60,129 @@ export default function OrderTrackingDetailPage() {
   const [order, setOrder] = useState<TrackedOrderResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [paying, setPaying] = useState(false);
+
+  const fetchTrackedOrder = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await apiRequest<TrackedOrderResponse>(`/track/${token}`);
+      setOrder(data);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to load order details. Please check your tracking link.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    if (!token) return;
-    let active = true;
-    apiRequest<TrackedOrderResponse>(`/track/${token}`)
-      .then((data) => {
-        if (active) {
-          setOrder(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setError(
-            err instanceof ApiClientError
-              ? err.message
-              : 'Unable to load order details. Please check your tracking link.'
-          );
-          setLoading(false);
-        }
+    fetchTrackedOrder();
+  }, [fetchTrackedOrder]);
+
+  async function handlePayNow() {
+    if (!order?.activeQuotation) return;
+    setPaying(true);
+    setPaymentNotice(null);
+
+    try {
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        throw new Error('Unable to load Razorpay Checkout. Check your internet connection.');
+      }
+
+      const gatewayOrder = await apiRequest<{
+        razorpayKeyId: string;
+        gatewayOrderId: string;
+        amountPaise: number;
+        currency: string;
+        orderNumber: string;
+        customer: { fullName: string; email: string; phone: string };
+      }>('/payments/create-order', {
+        method: 'POST',
+        body: JSON.stringify({
+          trackingToken: token,
+          quotationId: order.activeQuotation.id,
+        }),
       });
 
-    return () => {
-      active = false;
-    };
-  }, [token]);
+      const rzp = new window.Razorpay({
+        key: gatewayOrder.razorpayKeyId,
+        amount: gatewayOrder.amountPaise,
+        currency: gatewayOrder.currency,
+        name: order.shop.name,
+        description: `Print Order ${gatewayOrder.orderNumber}`,
+        order_id: gatewayOrder.gatewayOrderId,
+        prefill: {
+          name: gatewayOrder.customer.fullName,
+          email: gatewayOrder.customer.email,
+          contact: gatewayOrder.customer.phone,
+        },
+        theme: { color: '#2563EB' },
+        handler: async (response: RazorpayHandlerResponse) => {
+          try {
+            await apiRequest('/payments/verify', {
+              method: 'POST',
+              body: JSON.stringify({
+                trackingToken: token,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            setPaymentNotice({
+              type: 'success',
+              text: 'Payment verified successfully! Your print order is now confirmed.',
+            });
+            await fetchTrackedOrder();
+          } catch (verifyErr) {
+            setPaymentNotice({
+              type: 'error',
+              text:
+                verifyErr instanceof ApiClientError
+                  ? verifyErr.message
+                  : 'Payment verification failed. Contact the shop if debited.',
+            });
+            await fetchTrackedOrder();
+          } finally {
+            setPaying(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPaying(false);
+          },
+        },
+      });
+
+      rzp.on('payment.failed', (resp) => {
+        setPaymentNotice({
+          type: 'error',
+          text: resp.error?.description || 'Payment failed. Please try again.',
+        });
+        setPaying(false);
+        fetchTrackedOrder();
+      });
+
+      rzp.open();
+    } catch (err) {
+      setPaymentNotice({
+        type: 'error',
+        text:
+          err instanceof ApiClientError || err instanceof Error
+            ? err.message
+            : 'Unable to initiate online payment.',
+      });
+      setPaying(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -115,6 +243,23 @@ export default function OrderTrackingDetailPage() {
               </div>
             </div>
 
+            {paymentNotice && (
+              <div
+                className={`rounded-xl border p-4 flex items-start gap-3 text-sm ${
+                  paymentNotice.type === 'success'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-red-200 bg-red-50 text-red-800'
+                }`}
+              >
+                {paymentNotice.type === 'success' ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                )}
+                <span>{paymentNotice.text}</span>
+              </div>
+            )}
+
             {order.orderStatus === 'READY_FOR_PICKUP' && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
@@ -139,7 +284,6 @@ export default function OrderTrackingDetailPage() {
             )}
 
             <div className="grid gap-6 lg:grid-cols-3">
-              {/* Left 2 cols: Quotation, Documents, Timeline */}
               <div className="lg:col-span-2 space-y-6">
                 {/* Quotation & Payment Card */}
                 <Card>
@@ -236,13 +380,22 @@ export default function OrderTrackingDetailPage() {
                             <Button
                               type="button"
                               className="w-full sm:w-auto"
-                              disabled
-                              title="Razorpay Checkout opens here in Phase 5"
+                              disabled={paying}
+                              onClick={handlePayNow}
                             >
-                              <CreditCard className="h-4 w-4" />
-                              Pay {formatPaiseToInr(order.activeQuotation.totalAmountPaise)} via
-                              Razorpay (Enabled in Phase 5)
+                              {paying ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <CreditCard className="h-4 w-4" />
+                              )}
+                              Pay {formatPaiseToInr(order.activeQuotation.totalAmountPaise)} Online
                             </Button>
+                          </div>
+                        )}
+
+                        {order.paymentStatus === 'PAID' && (
+                          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                            Payment verified. Your order is queued for printing.
                           </div>
                         )}
 
@@ -323,7 +476,7 @@ export default function OrderTrackingDetailPage() {
                 </Card>
               </div>
 
-              {/* Right Column: Customer & Pickup */}
+              {/* Right Column */}
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
