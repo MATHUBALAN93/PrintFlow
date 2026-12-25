@@ -13,6 +13,8 @@ import {
   Send,
   ShieldAlert,
   Lock,
+  Mail,
+  RotateCw,
 } from 'lucide-react';
 import { AdminShell, type AdminProfile } from '@/components/admin/AdminShell';
 import { apiRequest, ApiClientError } from '@/lib/api-client';
@@ -95,6 +97,17 @@ interface OrderDetailData {
     reason: string | null;
     createdAt: string;
     changedByAdmin: { name: string; role: string } | null;
+  }>;
+  notificationLogs: Array<{
+    id: string;
+    templateKey: string;
+    recipientEmail: string;
+    subject: string;
+    status: 'PENDING' | 'SENT' | 'FAILED';
+    errorMessage: string | null;
+    retryCount: number;
+    sentAt: string | null;
+    createdAt: string;
   }>;
 }
 
@@ -375,6 +388,32 @@ function OrderDetailContent({ admin }: { admin: AdminProfile }) {
       setNotice({
         type: 'error',
         text: err instanceof ApiClientError ? err.message : 'Failed to issue quotation.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleRetryEmail(notificationId: string) {
+    setBusyAction(`retry-${notificationId}`);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ status: string; errorMessage?: string }>(
+        `/admin/notifications/${notificationId}/retry`,
+        { method: 'POST' }
+      );
+      await loadOrder();
+      setNotice({
+        type: res.status === 'SENT' ? 'success' : 'error',
+        text:
+          res.status === 'SENT'
+            ? 'Email notification re-sent successfully.'
+            : res.errorMessage || 'Retry failed.',
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiClientError ? err.message : 'Failed to retry email.',
       });
     } finally {
       setBusyAction(null);
@@ -935,6 +974,75 @@ function OrderDetailContent({ admin }: { admin: AdminProfile }) {
               </li>
             ))}
           </ol>
+        </CardContent>
+      </Card>
+
+      {/* Email Notification Logs */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Mail className="h-4 w-4 text-primary" />
+            Email Notification Logs ({order.notificationLogs.length})
+          </CardTitle>
+          <CardDescription>
+            Transactional emails sent via Resend. Failed deliveries can be retried safely
+            without affecting payment or order status.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {order.notificationLogs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No notifications logged yet.</p>
+          ) : (
+            <div className="space-y-2.5 text-sm">
+              {order.notificationLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{log.templateKey}</span>
+                      <Badge
+                        variant={
+                          log.status === 'SENT'
+                            ? 'success'
+                            : log.status === 'FAILED'
+                            ? 'destructive'
+                            : 'secondary'
+                        }
+                      >
+                        {log.status}
+                      </Badge>
+                      {log.retryCount > 0 && (
+                        <span className="text-xs text-muted-foreground">
+                          Retries: {log.retryCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      To: {log.recipientEmail} • {log.subject} •{' '}
+                      {formatDateTime(log.sentAt || log.createdAt)}
+                    </div>
+                    {log.errorMessage && (
+                      <div className="text-xs text-destructive">{log.errorMessage}</div>
+                    )}
+                  </div>
+                  {log.status === 'FAILED' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busyAction === `retry-${log.id}`}
+                      onClick={() => handleRetryEmail(log.id)}
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      Retry Email
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

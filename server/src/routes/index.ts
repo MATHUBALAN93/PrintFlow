@@ -7,6 +7,7 @@ import { uploadRouter } from './upload.routes';
 import { orderRouter } from './order.routes';
 import { adminOrderRouter } from './adminOrder.routes';
 import { paymentRouter } from './payment.routes';
+import { notificationRouter } from './notification.routes';
 
 export const apiV1Router = Router();
 
@@ -18,3 +19,4 @@ apiV1Router.use(uploadRouter);
 apiV1Router.use(orderRouter);
 apiV1Router.use(adminOrderRouter);
 apiV1Router.use(paymentRouter);
+apiV1Router.use(notificationRouter);

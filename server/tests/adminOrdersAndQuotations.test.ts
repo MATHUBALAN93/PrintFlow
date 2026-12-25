@@ -8,10 +8,15 @@ import * as adminRepository from '../src/repositories/admin.repository';
 import * as adminOrderRepository from '../src/repositories/adminOrder.repository';
 import * as pricingRepository from '../src/repositories/pricing.repository';
 import * as storageService from '../src/services/storage.service';
+import * as notificationService from '../src/services/notification.service';
 
 vi.mock('../src/repositories/admin.repository');
 vi.mock('../src/repositories/adminOrder.repository');
 vi.mock('../src/repositories/pricing.repository');
+vi.mock('../src/services/notification.service', () => ({
+  sendOrderEmailNotification: vi.fn().mockResolvedValue({ status: 'SENT' }),
+  sendNotificationByOrderId: vi.fn().mockResolvedValue({ status: 'SENT' }),
+}));
 vi.mock('../src/services/storage.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/services/storage.service')>();
   return {

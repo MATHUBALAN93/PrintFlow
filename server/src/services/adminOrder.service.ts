@@ -2,6 +2,7 @@ import { DocumentStatus, OrderStatus, PaymentStatus, Prisma } from '@prisma/clie
 import * as adminOrderRepository from '../repositories/adminOrder.repository';
 import * as pricingRepository from '../repositories/pricing.repository';
 import * as storageService from './storage.service';
+import * as notificationService from './notification.service';
 import { calculateSuggestedPricing } from './pricingEngine';
 import { validateAdminStatusTransition } from '../utils/orderStateMachine';
 import { createBadRequestError, createNotFoundError } from '../utils/errors';
@@ -63,7 +64,7 @@ export async function updateOrderStatus(
       !order.unpaidPrintOverride
   );
 
-  return adminOrderRepository.updateOrderStatusAtomic({
+  const updatedOrder = await adminOrderRepository.updateOrderStatusAtomic({
     shopId,
     orderId,
     fromStatus: order.orderStatus,
@@ -74,6 +75,38 @@ export async function updateOrderStatus(
     unpaidOverrideReason: input.unpaidOverrideReason,
     ipAddress,
   });
+
+  const statusTemplateMap: Partial<
+    Record<
+      OrderStatus,
+      | 'ORDER_ACCEPTED_UNDER_PROCESS'
+      | 'PRINTING_STARTED'
+      | 'ORDER_READY_FOR_PICKUP'
+      | 'ORDER_CANCELLED'
+    >
+  > = {
+    [OrderStatus.UNDER_REVIEW]: 'ORDER_ACCEPTED_UNDER_PROCESS',
+    [OrderStatus.CONFIRMED]: 'ORDER_ACCEPTED_UNDER_PROCESS',
+    [OrderStatus.PROCESSING]: 'PRINTING_STARTED',
+    [OrderStatus.READY_FOR_PICKUP]: 'ORDER_READY_FOR_PICKUP',
+    [OrderStatus.CANCELLED]: 'ORDER_CANCELLED',
+  };
+
+  const templateKey = statusTemplateMap[input.targetStatus];
+  if (templateKey) {
+    await notificationService
+      .sendNotificationByOrderId({
+        orderId,
+        templateKey,
+        overrides:
+          input.targetStatus === OrderStatus.CANCELLED
+            ? { cancellationReason: input.reason }
+            : undefined,
+      })
+      .catch(() => undefined);
+  }
+
+  return updatedOrder;
 }
 
 export async function updateAdminNotes(
@@ -296,7 +329,7 @@ export async function createQuotationForOrder(
     input.validHours ?? order.shop.defaultQuoteValidityHours ?? 72;
   const validUntil = new Date(Date.now() + validHours * 60 * 60 * 1000);
 
-  return adminOrderRepository.createQuotationVersionAtomic({
+  const createdQuotation = await adminOrderRepository.createQuotationVersionAtomic({
     shopId,
     orderId,
     currentOrderStatus: order.orderStatus,
@@ -314,4 +347,20 @@ export async function createQuotationForOrder(
     lineItems: computedLineItems,
     ipAddress,
   });
+
+  if (input.sendImmediately) {
+    await notificationService
+      .sendNotificationByOrderId({
+        orderId,
+        templateKey: 'QUOTATION_GENERATED',
+        overrides: {
+          quotationVersion: createdQuotation.version,
+          totalAmountPaise: createdQuotation.totalAmountPaise,
+          validUntil: createdQuotation.validUntil,
+        },
+      })
+      .catch(() => undefined);
+  }
+
+  return createdQuotation;
 }

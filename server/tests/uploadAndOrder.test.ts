@@ -6,9 +6,14 @@ import { createApp } from '../src/app';
 import * as uploadRepository from '../src/repositories/upload.repository';
 import * as orderRepository from '../src/repositories/order.repository';
 import * as storageService from '../src/services/storage.service';
+import * as notificationService from '../src/services/notification.service';
 
 vi.mock('../src/repositories/upload.repository');
 vi.mock('../src/repositories/order.repository');
+vi.mock('../src/services/notification.service', () => ({
+  sendOrderEmailNotification: vi.fn().mockResolvedValue({ status: 'SENT' }),
+  sendNotificationByOrderId: vi.fn().mockResolvedValue({ status: 'SENT' }),
+}));
 vi.mock('../src/services/storage.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/services/storage.service')>();
   return {
@@ -33,6 +38,12 @@ describe('Phase 3 Upload, Order Submission & Tracking Security', () => {
   const mockShopConfig = {
     id: shopId,
     slug: 'main-shop',
+    name: 'PrintFlow Shop',
+    email: 'shop@example.com',
+    phone: '+910000000000',
+    address: '123 Main Street',
+    businessHours: '9 AM - 8 PM',
+    pickupInstructions: 'Bring Order ID',
     maxFileSizeMb: 50,
     maxFilesPerOrder: 10,
     supportsMixedPrint: true,
@@ -289,6 +300,11 @@ describe('Phase 3 Upload, Order Submission & Tracking Security', () => {
     expect(okRes.status).toBe(201);
     expect(okRes.body.data.totalEstimatedPages).toBe(60);
     expect(okRes.body.data.trackingToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(notificationService.sendOrderEmailNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        templateKey: 'ORDER_RECEIVED',
+      })
+    );
   });
 
   it('protects customer tracking with 64-hex token validation and sanitized responses', async () => {

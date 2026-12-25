@@ -2,7 +2,13 @@ import 'dotenv/config';
 import bcrypt from 'bcrypt';
 import { PrismaClient, AdminRole } from '@prisma/client';
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  datasources: {
+    db: {
+      url: process.env.DIRECT_URL,
+    },
+  },
+});
 
 async function main() {
   const shopSlug = process.env.SHOP_SLUG || 'main-shop';

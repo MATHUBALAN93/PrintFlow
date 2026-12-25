@@ -7,6 +7,12 @@ export async function findShopUploadConfigBySlug(slug: string) {
     select: {
       id: true,
       slug: true,
+      name: true,
+      email: true,
+      phone: true,
+      address: true,
+      businessHours: true,
+      pickupInstructions: true,
       maxFileSizeMb: true,
       maxFilesPerOrder: true,
       supportsMixedPrint: true,

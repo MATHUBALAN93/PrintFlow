@@ -430,6 +430,7 @@ model NotificationLog {
   templateKey       String              @db.VarChar(80)
   recipientEmail    String              @db.VarChar(150)
   subject           String              @db.VarChar(255)
+  htmlBody          String?             @db.Text
   status            NotificationStatus  @default(PENDING)
   providerMessageId String?             @db.VarChar(120)
   errorMessage      String?             @db.Text

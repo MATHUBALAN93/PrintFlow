@@ -12,6 +12,7 @@ import {
   verifyRazorpayWebhookSignature,
 } from '../config/razorpay';
 import * as paymentRepository from '../repositories/payment.repository';
+import * as notificationService from './notification.service';
 import { sha256Hex } from '../utils/crypto';
 import {
   AppError,
@@ -209,6 +210,16 @@ export async function verifyClientPayment(input: VerifyPaymentInput) {
   });
 
   if (result.outcome === 'FLAGGED_REFUND_PENDING') {
+    await notificationService
+      .sendNotificationByOrderId({
+        orderId: payment.orderId,
+        templateKey: 'REFUND_INFORMATION',
+        overrides: {
+          totalAmountPaise: payment.amountPaise,
+          refundReason: result.reason,
+        },
+      })
+      .catch(() => undefined);
     throw new AppError(
       409,
       'PAYMENT_REQUIRES_REFUND',
@@ -218,6 +229,19 @@ export async function verifyClientPayment(input: VerifyPaymentInput) {
 
   if (result.outcome === 'PAYMENT_NOT_FOUND') {
     throw createNotFoundError('Payment record not found.', 'PAYMENT_NOT_FOUND');
+  }
+
+  if (result.outcome === 'CONFIRMED') {
+    await notificationService
+      .sendNotificationByOrderId({
+        orderId: payment.orderId,
+        templateKey: 'PAYMENT_RECEIVED',
+        overrides: {
+          totalAmountPaise: payment.amountPaise,
+          gatewayPaymentId: input.razorpayPaymentId,
+        },
+      })
+      .catch(() => undefined);
   }
 
   return {
@@ -312,6 +336,30 @@ export async function handleRazorpayWebhook(params: {
       payloadSanitized: sanitized,
     });
 
+    if (result.outcome === 'CONFIRMED') {
+      await notificationService
+        .sendNotificationByOrderId({
+          orderId: payment.orderId,
+          templateKey: 'PAYMENT_RECEIVED',
+          overrides: {
+            totalAmountPaise: payment.amountPaise,
+            gatewayPaymentId,
+          },
+        })
+        .catch(() => undefined);
+    } else if (result.outcome === 'FLAGGED_REFUND_PENDING') {
+      await notificationService
+        .sendNotificationByOrderId({
+          orderId: payment.orderId,
+          templateKey: 'REFUND_INFORMATION',
+          overrides: {
+            totalAmountPaise: payment.amountPaise,
+            refundReason: result.reason,
+          },
+        })
+        .catch(() => undefined);
+    }
+
     return { received: true, duplicate: result.outcome === 'DUPLICATE_EVENT', outcome: result.outcome };
   }
 
@@ -384,6 +432,20 @@ export async function handleRazorpayWebhook(params: {
       gatewayEventId,
       payloadSanitized: sanitized,
     });
+
+    if (result.outcome === 'REFUND_RECORDED') {
+      await notificationService
+        .sendNotificationByOrderId({
+          orderId: payment.orderId,
+          templateKey: 'REFUND_INFORMATION',
+          overrides: {
+            totalAmountPaise: payment.amountPaise,
+            refundId,
+            refundReason: 'Your refund has been processed by the payment gateway.',
+          },
+        })
+        .catch(() => undefined);
+    }
 
     return { received: true, duplicate: result.outcome === 'DUPLICATE_EVENT', outcome: result.outcome };
   }

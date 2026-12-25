@@ -4,6 +4,7 @@ import { env } from '../config/env';
 import * as uploadRepository from '../repositories/upload.repository';
 import * as orderRepository from '../repositories/order.repository';
 import * as storageService from './storage.service';
+import * as notificationService from './notification.service';
 import { verifyDraftUploadSessionToken } from './upload.service';
 import { parsePageRanges } from '../utils/pageRange';
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto';
@@ -159,6 +160,30 @@ export async function submitCustomerOrder(input: CreateOrderInput) {
     });
 
     const trackingUrl = `${env.APP_BASE_URL}/track/${rawTrackingToken}`;
+
+    await notificationService
+      .sendOrderEmailNotification({
+        shopId: shop.id,
+        orderId: createdOrder.id,
+        recipientEmail: input.customer.email.toLowerCase(),
+        templateKey: 'ORDER_RECEIVED',
+        context: {
+          shop: {
+            name: shop.name,
+            email: shop.email,
+            phone: shop.phone,
+            address: shop.address,
+            businessHours: shop.businessHours,
+            pickupInstructions: shop.pickupInstructions,
+          },
+          customerName: input.customer.fullName,
+          orderNumber: createdOrder.orderNumber,
+          trackingUrl,
+          documentCount: documentUpdates.length,
+          totalEstimatedPages: createdOrder.totalEstimatedPages,
+        },
+      })
+      .catch(() => undefined);
 
     return {
       orderId: createdOrder.id,

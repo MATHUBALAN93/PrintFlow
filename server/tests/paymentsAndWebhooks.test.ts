@@ -6,8 +6,13 @@ import { createApp } from '../src/app';
 import { env } from '../src/config/env';
 import * as razorpayConfig from '../src/config/razorpay';
 import * as paymentRepository from '../src/repositories/payment.repository';
+import * as notificationService from '../src/services/notification.service';
 
 vi.mock('../src/repositories/payment.repository');
+vi.mock('../src/services/notification.service', () => ({
+  sendOrderEmailNotification: vi.fn().mockResolvedValue({ status: 'SENT' }),
+  sendNotificationByOrderId: vi.fn().mockResolvedValue({ status: 'SENT' }),
+}));
 
 describe('Phase 5 Razorpay Payment Verification & Webhooks', () => {
   const app = createApp();
