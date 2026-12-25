@@ -1,0 +1,215 @@
+{
+  "info": {
+    "name": "PrintFlow API v1",
+    "_postman_id": "a6f7f15a-9b8e-4e43-8a6d-printflow0001",
+    "description": "Production API collection for PrintFlow Online Printing Order Management System.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "draftSessionToken", "value": "" },
+    { "key": "documentId", "value": "" },
+    { "key": "trackingToken", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "quotationId", "value": "" },
+    { "key": "notificationId", "value": "" },
+    { "key": "cronSecret", "value": "replace-with-cron-secret" }
+  ],
+  "item": [
+    {
+      "name": "1. Public & Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        },
+        {
+          "name": "Get Public Shop Config",
+          "request": { "method": "GET", "url": "{{baseUrl}}/shop/config" }
+        }
+      ]
+    },
+    {
+      "name": "2. Customer Upload & Order Flow",
+      "item": [
+        {
+          "name": "Create Upload Session",
+          "request": { "method": "POST", "url": "{{baseUrl}}/uploads/session" }
+        },
+        {
+          "name": "Request Signed Upload URL",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"draftSessionToken\": \"{{draftSessionToken}}\",\n  \"fileName\": \"thesis.pdf\",\n  \"fileSizeBytes\": 102400,\n  \"mimeType\": \"application/pdf\"\n}"
+            },
+            "url": "{{baseUrl}}/uploads/signed-url"
+          }
+        },
+        {
+          "name": "Finalize Uploaded PDF",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"draftSessionToken\": \"{{draftSessionToken}}\",\n  \"storagePath\": \"shops/.../quarantine/.../file.pdf\",\n  \"originalFileName\": \"thesis.pdf\"\n}"
+            },
+            "url": "{{baseUrl}}/uploads/finalize"
+          }
+        },
+        {
+          "name": "Delete Draft PDF",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"draftSessionToken\": \"{{draftSessionToken}}\"\n}"
+            },
+            "url": "{{baseUrl}}/uploads/{{documentId}}"
+          }
+        },
+        {
+          "name": "Submit Customer Order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"draftSessionToken\": \"{{draftSessionToken}}\",\n  \"customer\": {\n    \"fullName\": \"Priya Sharma\",\n    \"email\": \"priya@example.com\",\n    \"phone\": \"+91 9876543210\"\n  },\n  \"documents\": [\n    {\n      \"documentId\": \"{{documentId}}\",\n      \"printSide\": \"DOUBLE_SIDED\",\n      \"printType\": \"BLACK_AND_WHITE\",\n      \"paperSizeCode\": \"A4\",\n      \"bindingCode\": \"NONE\",\n      \"copies\": 2,\n      \"pageSelectionType\": \"CUSTOM\",\n      \"pageRanges\": \"1-10, 20-30\"\n    }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/orders"
+          }
+        },
+        {
+          "name": "Track Order by Token",
+          "request": { "method": "GET", "url": "{{baseUrl}}/track/{{trackingToken}}" }
+        }
+      ]
+    },
+    {
+      "name": "3. Payments (Razorpay)",
+      "item": [
+        {
+          "name": "Create Razorpay Order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackingToken\": \"{{trackingToken}}\",\n  \"quotationId\": \"{{quotationId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/payments/create-order"
+          }
+        },
+        {
+          "name": "Verify Razorpay Checkout Signature",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackingToken\": \"{{trackingToken}}\",\n  \"razorpayOrderId\": \"order_xxx\",\n  \"razorpayPaymentId\": \"pay_xxx\",\n  \"razorpaySignature\": \"hmac_hex\"\n}"
+            },
+            "url": "{{baseUrl}}/payments/verify"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Admin Auth, Orders, Pricing & Reports",
+      "item": [
+        {
+          "name": "Admin Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"owner@example.com\",\n  \"password\": \"ChangeMeBeforeUse!123\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/auth/login"
+          }
+        },
+        {
+          "name": "Admin Profile",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/auth/me" }
+        },
+        {
+          "name": "Dashboard Summary",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/dashboard/summary" }
+        },
+        {
+          "name": "List Orders",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/orders?page=1&limit=20" }
+        },
+        {
+          "name": "Get Order Detail",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/orders/{{orderId}}" }
+        },
+        {
+          "name": "Suggest Quotation",
+          "request": { "method": "POST", "url": "{{baseUrl}}/admin/orders/{{orderId}}/quotations/suggest" }
+        },
+        {
+          "name": "Create & Send Quotation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lineItems\": [\n    {\n      \"orderDocumentId\": \"{{documentId}}\",\n      \"description\": \"thesis.pdf (A4, DOUBLE_SIDED, BLACK_AND_WHITE)\",\n      \"pageCount\": 21,\n      \"copies\": 2,\n      \"unitPricePaise\": 150,\n      \"bindingFeePaise\": 0\n    }\n  ],\n  \"discountPaise\": 0,\n  \"extraChargesPaise\": 0,\n  \"validHours\": 72,\n  \"sendImmediately\": true\n}"
+            },
+            "url": "{{baseUrl}}/admin/orders/{{orderId}}/quotations"
+          }
+        },
+        {
+          "name": "Update Order Status",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetStatus\": \"READY_FOR_PICKUP\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/orders/{{orderId}}/status"
+          }
+        },
+        {
+          "name": "Get Document Signed URL",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/orders/{{orderId}}/documents/{{documentId}}/signed-url"
+          }
+        },
+        {
+          "name": "Get Pricing Config",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/pricing" }
+        },
+        {
+          "name": "Retry Failed Email Notification",
+          "request": { "method": "POST", "url": "{{baseUrl}}/admin/notifications/{{notificationId}}/retry" }
+        },
+        {
+          "name": "Export Orders Excel (.xlsx)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/reports/orders.xlsx" }
+        },
+        {
+          "name": "Run Retention Cleanup (Owner)",
+          "request": { "method": "POST", "url": "{{baseUrl}}/admin/retention/run" }
+        },
+        {
+          "name": "Run Retention Cron Job",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-Cron-Secret", "value": "{{cronSecret}}" }],
+            "url": "{{baseUrl}}/internal/jobs/retention"
+          }
+        }
+      ]
+    }
+  ]
+}

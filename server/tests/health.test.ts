@@ -3,6 +3,7 @@ import request from 'supertest';
 import express from 'express';
 import { z } from 'zod';
 import { createApp } from '../src/app';
+import { parseEnv } from '../src/config/env';
 import { validate } from '../src/middleware/validate';
 import { errorHandler } from '../src/middleware/errorHandler';
 import * as shopRepository from '../src/repositories/shop.repository';
@@ -54,5 +55,16 @@ describe('Phase 1 Core Infrastructure', () => {
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('parseEnv rejects default dev secrets when NODE_ENV is production', () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@host:5432/db',
+        JWT_SECRET: 'dev-only-jwt-secret-change-in-production',
+        CRON_SECRET: 'strong-cron-secret-1234',
+      })
+    ).toThrow(/JWT_SECRET/);
   });
 });

@@ -4,10 +4,12 @@ Development follows an incremental, verified phase-by-phase approach. Each phase
 
 ---
 
-## Phase 0: Planning & Architecture Approval (Current Phase)
+## Phase 0: Planning & Architecture Approval (Completed)
 - Workspace inspection & gap/risk analysis.
 - Initial documentation: `REQUIREMENTS.md`, `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `API_DOCUMENTATION.md`, `IMPLEMENTATION_PLAN.md`, `README.md`.
-- **Exit Gate:** User approval of architecture, schema, and roadmap.
+
+## Phase 1–8 Status: Implemented & Verified
+- All V1 phases (Scaffolding, Admin Auth & Pricing, Secure PDF Upload & Customer Orders, Admin Order Management & Versioned Quotations, Razorpay Payments & Webhooks, Resend Transactional Emails, ExcelJS Reports & 48-Hour Retention Engine, Playwright E2E & Postman Collection) are implemented and verified.
 
 ## Phase 1: Project Scaffolding, Database & Core Infrastructure
 - Initialize `server/` (Express + TypeScript + Zod + Prisma + Vitest) and `client/` (Next.js App Router + TypeScript + Tailwind + shadcn/ui + Lucide).

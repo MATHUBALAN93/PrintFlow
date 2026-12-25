@@ -39,7 +39,19 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
     const details = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
     throw new Error(`Invalid environment configuration:\n${details.join('\n')}`);
   }
-  return parsed.data;
+  const data = parsed.data;
+  if (data.NODE_ENV === 'production') {
+    if (data.JWT_SECRET.startsWith('dev-only-') || data.JWT_SECRET.length < 32) {
+      throw new Error('Production requires a strong 32+ character JWT_SECRET.');
+    }
+    if (data.CRON_SECRET.startsWith('dev-only-') || data.CRON_SECRET.length < 16) {
+      throw new Error('Production requires a strong CRON_SECRET.');
+    }
+    if (!data.DATABASE_URL) {
+      throw new Error('Production requires DATABASE_URL.');
+    }
+  }
+  return data;
 }
 
 export const env = parseEnv();
