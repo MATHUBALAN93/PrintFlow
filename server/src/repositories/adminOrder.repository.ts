@@ -229,6 +229,24 @@ export async function updateOrderStatusAtomic(params: {
       },
     });
 
+    // Cancelling a paid order puts its money into the refund queue
+    if (params.targetStatus === OrderStatus.CANCELLED) {
+      const paid = await tx.payment.updateMany({
+        where: { orderId: params.orderId, status: PaymentStatus.PAID },
+        data: {
+          status: PaymentStatus.REFUND_PENDING,
+          failureReason: 'Order cancelled after payment.',
+        },
+      });
+      if (paid.count > 0) {
+        await tx.order.update({
+          where: { id: params.orderId },
+          data: { paymentStatus: PaymentStatus.REFUND_PENDING },
+        });
+        updated.paymentStatus = PaymentStatus.REFUND_PENDING;
+      }
+    }
+
     await tx.orderStatusHistory.create({
       data: {
         orderId: params.orderId,

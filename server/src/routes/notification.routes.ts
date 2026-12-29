@@ -9,6 +9,6 @@ export const notificationRouter = Router();
 notificationRouter.post(
   '/admin/notifications/:id/retry',
   authenticateAdmin,
-  validate({ params: z.object({ id: z.string().uuid('Invalid notification ID') }) }),
+  validate({ params: z.object({ id: z.string().guid('Invalid notification ID') }) }),
   notificationController.retryNotification
 );

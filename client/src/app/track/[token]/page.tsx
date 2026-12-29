@@ -87,6 +87,17 @@ export default function OrderTrackingDetailPage() {
     fetchTrackedOrder();
   }, [fetchTrackedOrder]);
 
+  // Opens checkout once when the customer arrives straight from order submission
+  const autoPayStarted = React.useRef(false);
+  useEffect(() => {
+    const wantsPay = new URLSearchParams(window.location.search).get('pay') === '1';
+    if (!wantsPay || !order?.canPay || autoPayStarted.current) return;
+    autoPayStarted.current = true;
+    window.history.replaceState(null, '', window.location.pathname);
+    handlePayNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order]);
+
   async function handlePayNow() {
     if (!order?.activeQuotation) return;
     setPaying(true);

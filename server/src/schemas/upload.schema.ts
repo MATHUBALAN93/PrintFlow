@@ -19,7 +19,7 @@ export const finalizeUploadSchema = z.object({
 });
 
 export const documentIdParamSchema = z.object({
-  documentId: z.string().uuid('Invalid document ID'),
+  documentId: z.string().guid('Invalid document ID'),
 });
 
 export const deleteDraftUploadSchema = z.object({

@@ -4,6 +4,7 @@ import { env } from '../config/env';
 import * as uploadRepository from '../repositories/upload.repository';
 import * as orderRepository from '../repositories/order.repository';
 import * as storageService from './storage.service';
+import { createAutomaticQuotation } from './autoQuote.service';
 import * as notificationService from './notification.service';
 import { verifyDraftUploadSessionToken } from './upload.service';
 import { parsePageRanges } from '../utils/pageRange';
@@ -185,7 +186,14 @@ export async function submitCustomerOrder(input: CreateOrderInput) {
       })
       .catch(() => undefined);
 
+    // If pricing fails, the order is kept and the owner quotes it manually
+    const paymentRequired = await createAutomaticQuotation(shop.id, createdOrder.id).catch((e) => {
+      console.error('[AutoQuote]', e);
+      return false;
+    });
+
     return {
+      paymentRequired,
       orderId: createdOrder.id,
       orderNumber: createdOrder.orderNumber,
       trackingToken: rawTrackingToken,

@@ -13,6 +13,13 @@ orderRouter.post(
   orderController.createOrder
 );
 
+orderRouter.post(
+  '/orders/estimate',
+  generalApiLimiter,
+  validate({ body: createOrderSchema.pick({ draftSessionToken: true, documents: true }) }),
+  orderController.estimateOrder
+);
+
 orderRouter.get(
   '/track/:token',
   generalApiLimiter,

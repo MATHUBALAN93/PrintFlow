@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const orderDocumentPreferenceSchema = z
   .object({
-    documentId: z.string().uuid('Invalid document ID'),
+    documentId: z.string().guid('Invalid document ID'),
     printSide: z.enum(['SINGLE_SIDED', 'DOUBLE_SIDED']),
     printType: z.enum(['BLACK_AND_WHITE', 'COLOUR', 'MIXED']),
     paperSizeCode: z

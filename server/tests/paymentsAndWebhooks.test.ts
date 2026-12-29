@@ -26,6 +26,17 @@ describe('Phase 5 Razorpay Payment Verification & Webhooks', () => {
     env.RAZORPAY_KEY_ID = 'rzp_test_unit';
     env.RAZORPAY_KEY_SECRET = 'unit_test_secret_123';
     env.RAZORPAY_WEBHOOK_SECRET = 'unit_webhook_secret_456';
+    vi.spyOn(razorpayConfig, 'getRazorpayClient').mockReturnValue({
+      payments: {
+        fetch: vi.fn(async (id: string) => ({
+          id,
+          order_id: 'order_rzp_999',
+          status: 'captured',
+          amount: 15000,
+          currency: 'INR',
+        })),
+      },
+    } as never);
   });
 
   it('blocks payment creation for expired or superseded quotations and creates valid Razorpay orders', async () => {

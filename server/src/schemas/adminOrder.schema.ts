@@ -12,12 +12,12 @@ export const adminOrdersQuerySchema = z.object({
 });
 
 export const orderIdParamSchema = z.object({
-  id: z.string().uuid('Invalid order ID'),
+  id: z.string().guid('Invalid order ID'),
 });
 
 export const orderDocumentParamsSchema = z.object({
-  id: z.string().uuid('Invalid order ID'),
-  docId: z.string().uuid('Invalid document ID'),
+  id: z.string().guid('Invalid order ID'),
+  docId: z.string().guid('Invalid document ID'),
 });
 
 export const updateOrderStatusSchema = z
@@ -56,7 +56,7 @@ export const toggleDocumentRetentionSchema = z.object({
 });
 
 export const quotationLineItemInputSchema = z.object({
-  orderDocumentId: z.string().uuid().nullable().optional().default(null),
+  orderDocumentId: z.string().guid().nullable().optional().default(null),
   description: z.string().trim().min(1).max(255),
   pageCount: z.number().int().min(1),
   copies: z.number().int().min(1),
