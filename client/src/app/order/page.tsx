@@ -50,6 +50,7 @@ interface OrderConfirmationResult {
   orderId: string;
   orderNumber: string;
   trackingToken: string;
+  paymentRequired?: boolean;
   trackingUrl: string;
   totalEstimatedPages: number;
 }
@@ -396,6 +397,43 @@ function OrderWizardInner() {
     return true;
   }
 
+  const [estimate, setEstimate] = React.useState<{
+    payable: boolean;
+    totalAmountPaise: number;
+    printPaise: number;
+    bindingPaise: number;
+    discountPaise: number;
+  } | null>(null);
+  const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
+
+  function documentPayload() {
+    return readyDocs.map((d) => ({
+      documentId: d.documentId,
+      printSide: d.printSide,
+      printType: d.printType,
+      paperSizeCode: d.paperSizeCode,
+      bindingCode: d.bindingCode,
+      copies: d.copies,
+      pageSelectionType: d.pageSelectionType,
+      pageRanges: d.pageSelectionType === 'CUSTOM' ? d.pageRanges.trim() : null,
+      colourPageRanges:
+        d.printType === 'MIXED' && d.colourPageRanges.trim() ? d.colourPageRanges.trim() : null,
+      documentNotes: d.documentNotes.trim() || null,
+    }));
+  }
+
+  React.useEffect(() => {
+    if (step !== 4 || !draftSessionToken) return;
+    setEstimate(null);
+    apiRequest<NonNullable<typeof estimate>>('/orders/estimate', {
+      method: 'POST',
+      body: JSON.stringify({ draftSessionToken, documents: documentPayload() }),
+    })
+      .then(setEstimate)
+      .catch(() => setGlobalError('Unable to calculate the total. Check your preferences.'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, draftSessionToken]);
+
   async function handleSubmitOrder() {
     if (!draftSessionToken) return;
     if (!validatePreferencesStep()) return;
@@ -414,23 +452,13 @@ function OrderWizardInner() {
           },
           customerNotes: customerData.customerNotes?.trim() || null,
           sourceChannel,
-          documents: readyDocs.map((d) => ({
-            documentId: d.documentId,
-            printSide: d.printSide,
-            printType: d.printType,
-            paperSizeCode: d.paperSizeCode,
-            bindingCode: d.bindingCode,
-            copies: d.copies,
-            pageSelectionType: d.pageSelectionType,
-            pageRanges: d.pageSelectionType === 'CUSTOM' ? d.pageRanges.trim() : null,
-            colourPageRanges:
-              d.printType === 'MIXED' && d.colourPageRanges.trim()
-                ? d.colourPageRanges.trim()
-                : null,
-            documentNotes: d.documentNotes.trim() || null,
-          })),
+          documents: documentPayload(),
         }),
       });
+      if (result.paymentRequired) {
+        window.location.assign(`/track/${result.trackingToken}?pay=1`);
+        return;
+      }
       setConfirmation(result);
     } catch (err) {
       setGlobalError(
@@ -991,10 +1019,20 @@ function OrderWizardInner() {
                 <div className="font-semibold">
                   Estimated Total Printable Pages: {estimatedTotalPages}
                 </div>
-                <p className="mt-1 text-xs text-blue-800">
-                  Final price will be confirmed by the shop owner after reviewing your
-                  documents and applying any applicable bulk discounts.
-                </p>
+                {!estimate ? (
+                  <p className="mt-1">Calculating total…</p>
+                ) : estimate.payable ? (
+                  <div className="mt-2 space-y-1">
+                    <div>Printing: {rupees(estimate.printPaise)}</div>
+                    <div>Binding: {rupees(estimate.bindingPaise)}</div>
+                    {estimate.discountPaise > 0 && <div>Discount: -{rupees(estimate.discountPaise)}</div>}
+                    <div className="text-lg font-bold">Total: {rupees(estimate.totalAmountPaise)}</div>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs">
+                    This order needs a manual price. The shop will send you a quotation.
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-between pt-2">
@@ -1008,7 +1046,9 @@ function OrderWizardInner() {
                   disabled={submittingOrder}
                 >
                   {submittingOrder && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Submit Order
+                  {estimate?.payable
+                    ? `Submit & Pay ${rupees(estimate.totalAmountPaise)}`
+                    : 'Submit Order'}
                 </Button>
               </div>
             </CardContent>

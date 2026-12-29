@@ -5,7 +5,7 @@ export const createPaymentOrderSchema = z.object({
     .string()
     .trim()
     .regex(/^[a-f0-9]{64}$/i, 'Invalid tracking token'),
-  quotationId: z.string().uuid('Invalid quotation ID'),
+  quotationId: z.string().guid('Invalid quotation ID'),
 });
 
 export const verifyPaymentSchema = z.object({

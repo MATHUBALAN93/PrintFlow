@@ -107,11 +107,29 @@ export async function recordGenericPaymentEvent(params: {
   });
 }
 
+/** Statuses that mean money was already received. These must never move back. */
+const SETTLED_STATUSES: PaymentStatus[] = [
+  PaymentStatus.PAID,
+  PaymentStatus.REFUND_PENDING,
+  PaymentStatus.REFUNDED,
+];
+
+/** Shows a payment problem to the shop on the admin order page. */
+async function addAdminNote(tx: Prisma.TransactionClient, orderId: string, note: string) {
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { adminNotes: true },
+  });
+  const adminNotes = order?.adminNotes ? `${order.adminNotes}\n${note}` : note;
+  await tx.order.update({ where: { id: orderId }, data: { adminNotes } });
+}
+
 export async function applyPaymentVerificationAtomic(params: {
   paymentId: string;
   gatewayOrderId: string;
   gatewayPaymentId: string;
   paidAmountPaise?: number;
+  paidCurrency?: string;
   actorType: StatusActorType;
   gatewayEventId?: string | null;
   eventType: string;
@@ -150,12 +168,36 @@ export async function applyPaymentVerificationAtomic(params: {
       },
     });
 
-    // Idempotent duplicate capture check
-    if (
-      payment.status === PaymentStatus.PAID &&
-      payment.gatewayPaymentId === params.gatewayPaymentId
-    ) {
-      return { outcome: 'ALREADY_PAID' as const, payment };
+    // A settled payment is final: replays and late events cannot change it
+    if (SETTLED_STATUSES.includes(payment.status)) {
+      if (payment.gatewayPaymentId === params.gatewayPaymentId) {
+        if (payment.status === PaymentStatus.PAID) {
+          return { outcome: 'ALREADY_PAID' as const, payment };
+        }
+        return { outcome: 'ALREADY_REFUND_FLOW' as const, status: payment.status };
+      }
+
+      // A second, different payment on the same Razorpay order: keep the first record intact
+      const reason = `Extra payment ${params.gatewayPaymentId} received. Refund it in the Razorpay dashboard.`;
+      const alreadyNoted = await tx.auditLog.findFirst({
+        where: { action: 'EXTRA_PAYMENT_NEEDS_REFUND', entityId: payment.id },
+      });
+      if (!alreadyNoted) {
+        await addAdminNote(tx, payment.orderId, reason);
+        await tx.auditLog.create({
+          data: {
+            shopId: payment.shopId,
+            action: 'EXTRA_PAYMENT_NEEDS_REFUND',
+            entityType: 'Payment',
+            entityId: payment.id,
+            metadata: {
+              orderId: payment.orderId,
+              gatewayPaymentId: params.gatewayPaymentId,
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
+      return { outcome: 'EXTRA_PAYMENT' as const, reason };
     }
 
     const now = new Date();
@@ -164,15 +206,19 @@ export async function applyPaymentVerificationAtomic(params: {
 
     const amountMismatch =
       paidAmount !== expectedAmount || payment.amountPaise !== expectedAmount;
+    const currencyMismatch =
+      params.paidCurrency !== undefined && params.paidCurrency !== payment.currency;
     const quoteStale =
       payment.quotation.status !== QuotationStatus.SENT ||
       payment.quotation.validUntil <= now ||
       payment.order.activeQuotationId !== payment.quotationId;
     const orderCancelled = payment.order.orderStatus === OrderStatus.CANCELLED;
 
-    if (amountMismatch || quoteStale || orderCancelled) {
+    if (amountMismatch || currencyMismatch || quoteStale || orderCancelled) {
       const reason = amountMismatch
         ? `Amount mismatch: expected ${expectedAmount} paise, got ${paidAmount} paise.`
+        : currencyMismatch
+        ? `Currency mismatch: expected ${payment.currency}, got ${params.paidCurrency}.`
         : orderCancelled
         ? 'Payment captured after order was cancelled.'
         : 'Payment captured against expired or superseded quotation.';
@@ -187,12 +233,19 @@ export async function applyPaymentVerificationAtomic(params: {
         },
       });
 
-      await tx.order.update({
-        where: { id: payment.orderId },
-        data: {
-          paymentStatus: PaymentStatus.REFUND_PENDING,
-        },
-      });
+      // If another payment already paid this order, the order stays PAID
+      if (payment.order.paymentStatus === PaymentStatus.PAID) {
+        await addAdminNote(
+          tx,
+          payment.orderId,
+          `Extra payment ${params.gatewayPaymentId} received. Refund it in the Razorpay dashboard.`
+        );
+      } else {
+        await tx.order.update({
+          where: { id: payment.orderId },
+          data: { paymentStatus: PaymentStatus.REFUND_PENDING },
+        });
+      }
 
       await tx.auditLog.create({
         data: {
@@ -309,7 +362,7 @@ export async function markPaymentFailedAtomic(params: {
       },
     });
 
-    if (payment.status === PaymentStatus.PAID) {
+    if (SETTLED_STATUSES.includes(payment.status)) {
       return { outcome: 'IGNORED_ALREADY_PAID' as const };
     }
 
@@ -322,7 +375,7 @@ export async function markPaymentFailedAtomic(params: {
       },
     });
 
-    if (payment.order.paymentStatus !== PaymentStatus.PAID) {
+    if (!SETTLED_STATUSES.includes(payment.order.paymentStatus)) {
       await tx.order.update({
         where: { id: payment.orderId },
         data: { paymentStatus: PaymentStatus.FAILED },
@@ -337,6 +390,7 @@ export async function markPaymentRefundedAtomic(params: {
   paymentId: string;
   gatewayOrderId: string;
   refundId: string;
+  refundedTotalPaise?: number;
   gatewayEventId?: string | null;
   payloadSanitized: Prisma.InputJsonValue;
 }) {
@@ -366,6 +420,18 @@ export async function markPaymentRefundedAtomic(params: {
       },
     });
 
+    if (
+      params.refundedTotalPaise !== undefined &&
+      params.refundedTotalPaise < payment.amountPaise
+    ) {
+      await addAdminNote(
+        tx,
+        payment.orderId,
+        `Partial refund ${params.refundId}: ${params.refundedTotalPaise} of ${payment.amountPaise} paise refunded.`
+      );
+      return { outcome: 'PARTIAL_REFUND_RECORDED' as const };
+    }
+
     await tx.payment.update({
       where: { id: payment.id },
       data: {
@@ -375,10 +441,16 @@ export async function markPaymentRefundedAtomic(params: {
       },
     });
 
-    await tx.order.update({
-      where: { id: payment.orderId },
-      data: { paymentStatus: PaymentStatus.REFUNDED },
+    // Refunding an extra payment must not mark a still-paid order as refunded
+    const otherPaid = await tx.payment.findFirst({
+      where: { orderId: payment.orderId, status: PaymentStatus.PAID, id: { not: payment.id } },
     });
+    if (!otherPaid) {
+      await tx.order.update({
+        where: { id: payment.orderId },
+        data: { paymentStatus: PaymentStatus.REFUNDED },
+      });
+    }
 
     await tx.auditLog.create({
       data: {

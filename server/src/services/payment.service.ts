@@ -171,6 +171,42 @@ export async function createRazorpayOrder(input: CreatePaymentOrderInput) {
   };
 }
 
+/** Asks Razorpay directly whether the money was really captured. */
+async function fetchCapturedPayment(gatewayPaymentId: string, gatewayOrderId: string) {
+  const razorpay = getRazorpayClient();
+  let gatewayPayment;
+  try {
+    gatewayPayment = await razorpay.payments.fetch(gatewayPaymentId);
+  } catch {
+    throw new AppError(
+      502,
+      'PAYMENT_CONFIRMATION_UNAVAILABLE',
+      'Could not confirm the payment with Razorpay yet. If money was debited, do not pay again; refresh in a few minutes.'
+    );
+  }
+
+  if (gatewayPayment.order_id !== gatewayOrderId) {
+    throw createBadRequestError(
+      'Payment does not belong to this order.',
+      undefined,
+      'PAYMENT_ORDER_MISMATCH'
+    );
+  }
+
+  if (gatewayPayment.status !== 'captured') {
+    throw new AppError(
+      409,
+      'PAYMENT_NOT_CAPTURED',
+      'Payment is not captured yet. If money was debited, do not pay again; refresh in a few minutes.'
+    );
+  }
+
+  return {
+    paidAmountPaise: Number(gatewayPayment.amount),
+    paidCurrency: String(gatewayPayment.currency),
+  };
+}
+
 export async function verifyClientPayment(input: VerifyPaymentInput) {
   const signatureOk = verifyRazorpayCheckoutSignature({
     razorpayOrderId: input.razorpayOrderId,
@@ -196,7 +232,18 @@ export async function verifyClientPayment(input: VerifyPaymentInput) {
     throw createUnauthorizedError('Tracking token does not match this payment.');
   }
 
+  // Replays of an already processed payment need no gateway call
+  const alreadyProcessed =
+    payment.gatewayPaymentId === input.razorpayPaymentId &&
+    (payment.status === PaymentStatus.PAID ||
+      payment.status === PaymentStatus.REFUND_PENDING ||
+      payment.status === PaymentStatus.REFUNDED);
+  const captured = alreadyProcessed
+    ? {}
+    : await fetchCapturedPayment(input.razorpayPaymentId, input.razorpayOrderId);
+
   const result = await paymentRepository.applyPaymentVerificationAtomic({
+    ...captured,
     paymentId: payment.id,
     gatewayOrderId: input.razorpayOrderId,
     gatewayPaymentId: input.razorpayPaymentId,
@@ -225,6 +272,18 @@ export async function verifyClientPayment(input: VerifyPaymentInput) {
       'PAYMENT_REQUIRES_REFUND',
       `Payment was captured for a stale or mismatched quotation and flagged for refund: ${result.reason}`
     );
+  }
+
+  if (result.outcome === 'ALREADY_REFUND_FLOW') {
+    throw new AppError(
+      409,
+      'PAYMENT_IN_REFUND',
+      'This payment is already refunded or waiting for a refund.'
+    );
+  }
+
+  if (result.outcome === 'EXTRA_PAYMENT') {
+    throw new AppError(409, 'PAYMENT_REQUIRES_REFUND', result.reason);
   }
 
   if (result.outcome === 'PAYMENT_NOT_FOUND') {
@@ -261,6 +320,8 @@ interface RazorpayWebhookBody {
         id?: string;
         order_id?: string;
         amount?: number;
+        amount_refunded?: number;
+        currency?: string;
         error_description?: string;
       };
     };
@@ -268,6 +329,7 @@ interface RazorpayWebhookBody {
       entity?: {
         id?: string;
         payment_id?: string;
+        amount?: number;
       };
     };
   };
@@ -330,6 +392,7 @@ export async function handleRazorpayWebhook(params: {
       gatewayOrderId,
       gatewayPaymentId,
       paidAmountPaise: typeof entity?.amount === 'number' ? entity.amount : undefined,
+      paidCurrency: typeof entity?.currency === 'string' ? entity.currency : undefined,
       actorType: StatusActorType.WEBHOOK,
       gatewayEventId,
       eventType,
@@ -429,6 +492,8 @@ export async function handleRazorpayWebhook(params: {
       paymentId: payment.id,
       gatewayOrderId: payment.gatewayOrderId,
       refundId,
+      // amount_refunded is the running total, so several partial refunds add up
+      refundedTotalPaise: body.payload?.payment?.entity?.amount_refunded ?? refund?.amount,
       gatewayEventId,
       payloadSanitized: sanitized,
     });
